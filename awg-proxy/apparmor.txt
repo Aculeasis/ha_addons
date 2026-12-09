@@ -1,0 +1,22 @@
+#include <tunables/global>
+
+profile awg-proxy flags=(attach_disconnected,mediate_deleted) {
+  #include <abstractions/base>
+  #include <abstractions/nameservice>
+
+  file,
+  network,
+  signal,
+  capability net_bind_service,
+
+  deny capability sys_admin,
+  deny capability net_admin,
+  deny capability sys_module,
+  deny mount,
+  deny remount,
+  deny umount,
+  deny ptrace,
+  deny /proc/sys/** w,
+  deny /sys/** w,
+  deny /var/run/docker.sock rw,
+}

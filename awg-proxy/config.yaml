@@ -1,0 +1,43 @@
+name: "AmneziaWG SOCKS5 Proxy"
+version: "0.1.0"
+slug: "awg-proxy"
+description: "Run per-profile AmneziaWG tunnels with SOCKS5 TCP and UDP"
+url: "https://github.com/Aculeasis/ha_addons/tree/main/awg-proxy"
+image: "ghcr.io/aculeasis/awg-proxy-{arch}"
+arch:
+  - aarch64
+  - amd64
+startup: services
+init: true
+
+map:
+  - type: addon_config
+    read_only: true
+
+ports:
+  5100/tcp: null
+  5100/udp: null
+  5101/tcp: null
+  5101/udp: null
+  5102/tcp: null
+  5102/udp: null
+  5103/tcp: null
+  5103/udp: null
+  5104/tcp: null
+  5104/udp: null
+  5105/tcp: null
+  5105/udp: null
+  5106/tcp: null
+  5106/udp: null
+  5107/tcp: null
+  5107/udp: null
+  5108/tcp: null
+  5108/udp: null
+  5109/tcp: null
+  5109/udp: null
+  5110/tcp: null
+  5110/udp: null
+  5111/tcp: null
+  5111/udp: null
+  5112/tcp: null
+  5112/udp: null

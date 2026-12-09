@@ -7,6 +7,7 @@ Custom add-ons for [Home Assistant](https://www.home-assistant.io/). Proxy tools
 | Add-on | Description |
 |--------|-------------|
 | **[gost-ss](gost-ss/)** | Shadowsocks & GOST proxy runner. Run multiple ss-local, ss-server, or GOST instances. |
+| **[awg-proxy](awg-proxy/)** | Per-profile AmneziaWG tunnels with SOCKS5 TCP and UDP on one port. |
 | **[privoxy](privoxy/)** | Non-caching web proxy with ad blocking and privacy filtering. |
 | **[adguardvpn](adguardvpn/)** | AdGuard VPN as a SOCKS5 proxy. Route traffic through AdGuard VPN servers. |
 | **[xray](xray/)** | Xray-core proxy (VLESS, VMess, Trojan, Shadowsocks). |

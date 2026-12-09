@@ -1,0 +1,6 @@
+*
+!src/
+src/*
+!src/go.mod
+!src/go.sum
+!src/*.go
