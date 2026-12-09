@@ -1,5 +1,5 @@
 name: "AmneziaWG SOCKS5 Proxy"
-version: "0.1.0"
+version: "0.1.1"
 slug: "awg-proxy"
 description: "Run per-profile AmneziaWG tunnels with SOCKS5 TCP and UDP"
 url: "https://github.com/Aculeasis/ha_addons/tree/main/awg-proxy"

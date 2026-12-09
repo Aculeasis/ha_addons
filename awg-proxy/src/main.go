@@ -18,6 +18,7 @@ func main() {
 }
 
 func runProfiles(ctx context.Context, dir string, logger *log.Logger, serve func(context.Context, profile, *log.Logger) error) {
+	logger.Printf("=== Starting awg-proxy (profiles in %s) ===", dir)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		logger.Printf("Cannot read profile directory %s: %v", dir, err)
