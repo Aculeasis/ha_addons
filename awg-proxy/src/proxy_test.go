@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -48,7 +49,7 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 	peer, peerStack, peerKey := testTunnel(t, peerIPs, nil, binds[1])
 	setPeer(t, client, peerKey, 1, peerIPs)
 	setPeer(t, peer, clientKey, 2, clientIPs)
-	serveTestDNS(t, peerStack, peerIPs[0])
+	queries := serveTestDNS(t, peerStack, peerIPs[0])
 
 	tcpTarget, err := peerStack.ListenTCPAddrPort(netip.AddrPortFrom(peerIPs[0], 8080))
 	if err != nil {
@@ -63,7 +64,7 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 		}
 	}()
 
-	p := profile{bind: netip.MustParseAddrPort("127.0.0.1:0"), addresses: clientIPs, username: "test", password: "pass"}
+	p := profile{bind: netip.MustParseAddrPort("127.0.0.1:0"), addresses: clientIPs, dns: peerIPs[:1], username: "test", password: "pass"}
 	tcp, udp, err := bindProxy(p.bind)
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +129,10 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 		}
 	}
 
+	if n := queries.Load(); n != 1 {
+		t.Fatalf("TCP and UDP resolved the same name %d times, want one A query", n)
+	}
+
 	wrong := &socks5.Dialer{ProxyAddr: tcp.Addr().String(), Username: p.username, Password: "wrong"}
 	if connection, err := wrong.DialContext(ctx, "tcp", tcpTarget.Addr().String()); err == nil {
 		connection.Close()
@@ -139,7 +144,8 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 	}
 }
 
-func serveTestDNS(t *testing.T, stack *netstack.Net, ip netip.Addr) {
+func serveTestDNS(t *testing.T, stack *netstack.Net, ip netip.Addr) *atomic.Int32 {
+	var queries atomic.Int32
 	t.Helper()
 	socket, err := stack.ListenUDPAddrPort(netip.AddrPortFrom(ip, 53))
 	if err != nil {
@@ -163,6 +169,7 @@ func serveTestDNS(t *testing.T, stack *netstack.Net, ip netip.Addr) {
 				Questions: request.Questions,
 			}
 			if question.Type == dnsmessage.TypeA && question.Name.String() == "awg.test." {
+				queries.Add(1)
 				reply.Answers = []dnsmessage.Resource{{
 					Header: dnsmessage.ResourceHeader{Name: question.Name, Class: question.Class, TTL: 60},
 					Body:   &dnsmessage.AResource{A: ip.As4()},
@@ -173,6 +180,7 @@ func serveTestDNS(t *testing.T, stack *netstack.Net, ip netip.Addr) {
 			}
 		}
 	}()
+	return &queries
 }
 
 func testTunnel(t *testing.T, addresses, dns []netip.Addr, bind conn.Bind) (*device.Device, *netstack.Net, *ecdh.PublicKey) {

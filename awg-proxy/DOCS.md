@@ -20,6 +20,8 @@ Add the proxy settings as full-line comments anywhere in the profile. For exampl
 
 VPN settings such as `AllowedIPs` still control which destinations the tunnel can reach. When a SOCKS5 client sends a hostname, the proxy queries the profile's `DNS` servers inside the tunnel. Use `DNS` with IP addresses for this feature. Numeric destinations also work with `DNS` omitted.
 
+On a lossy connection, the proxy retries an unanswered DNS query after 500 ms. Each profile shares successful lookups between TCP and UDP and caches addresses for up to five minutes, subject to the shortest DNS TTL. For hosts with multiple addresses, the proxy tries the next address after 300 ms if the first TCP connection is still pending. Only the first successful connection carries application data.
+
 The add-on reads profiles at startup. A bad profile or an occupied port logs an error under that file's name. Other profiles continue independently. Restart the add-on after editing the files. A container with zero working profiles stays up and waits for shutdown.
 
 ## Home Assistant

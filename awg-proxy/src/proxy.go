@@ -7,7 +7,6 @@ import (
 	"log"
 	"net"
 	"net/netip"
-	"sync"
 	"time"
 
 	"github.com/amnezia-vpn/amneziawg-go/v3/tun/netstack"
@@ -74,16 +73,17 @@ func setupProxy(ctx context.Context, p profile, udp *net.UDPConn, stack *netstac
 		}
 	}
 
+	resolver := newResolver(p, stack.DialContext)
 	server := &socks5.Server{
 		UDPSocket: udp,
 		UDPAddr: func(_ *socks5.Request, local net.Addr) netx.Addr {
 			return netx.Addr{IP: relay, Port: uint16(local.(*net.UDPAddr).Port)}
 		},
 		Dial: func(ctx context.Context, req *socks5.Request) (net.Conn, error) {
-			return stack.DialContext(ctx, "tcp", req.Dst.String())
+			return resolver.dialTCP(ctx, req.Dst)
 		},
 		DialPacket: func(_ context.Context, _ *socks5.Request) (socks5.PacketConn, error) {
-			return openTunnelPackets(ctx, stack, localAddresses)
+			return openTunnelPackets(ctx, stack, resolver, localAddresses)
 		},
 	}
 	if p.username != "" {
@@ -93,16 +93,11 @@ func setupProxy(ctx context.Context, p profile, udp *net.UDPConn, stack *netstac
 }
 
 type tunnelPackets struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	sockets [2]net.PacketConn
-	stack   *netstack.Net
-	replies chan tunnelReply
-
-	dnsMu       sync.Mutex
-	lastHost    string
-	lastIP      netip.Addr
-	lastExpires time.Time
+	ctx      context.Context
+	cancel   context.CancelFunc
+	sockets  [2]net.PacketConn
+	resolver *tunnelResolver
+	replies  chan tunnelReply
 }
 
 type tunnelReply struct {
@@ -112,9 +107,9 @@ type tunnelReply struct {
 	copied chan<- struct{}
 }
 
-func openTunnelPackets(ctx context.Context, stack *netstack.Net, addresses [2]netip.Addr) (*tunnelPackets, error) {
+func openTunnelPackets(ctx context.Context, stack *netstack.Net, resolver *tunnelResolver, addresses [2]netip.Addr) (*tunnelPackets, error) {
 	ctx, cancel := context.WithCancel(ctx)
-	p := &tunnelPackets{ctx: ctx, cancel: cancel, stack: stack, replies: make(chan tunnelReply)}
+	p := &tunnelPackets{ctx: ctx, cancel: cancel, resolver: resolver, replies: make(chan tunnelReply)}
 	for i, address := range addresses {
 		if !address.IsValid() {
 			continue
@@ -164,32 +159,16 @@ func (p *tunnelPackets) WriteTo(data []byte, dst netx.Addr) (int, error) {
 	if dst.IP.IsValid() {
 		return p.writeToIP(data, netip.AddrPortFrom(dst.IP, dst.Port))
 	}
-	// An association typically streams datagrams to the same host. Reuse its
-	// most recent working address so the stream does not wait on DNS per packet.
-	host := dst.Host()
-	p.dnsMu.Lock()
-	defer p.dnsMu.Unlock()
-	if p.lastHost == host && time.Now().Before(p.lastExpires) {
-		if n, err := p.writeToIP(data, netip.AddrPortFrom(p.lastIP, dst.Port)); err == nil {
-			return n, nil
-		}
-		p.lastExpires = time.Time{}
-	}
 	ctx, cancel := context.WithTimeout(p.ctx, 5*time.Second)
 	defer cancel()
-	addresses, err := p.stack.LookupContextHost(ctx, host)
+	addresses, err := p.resolver.lookup(ctx, dst.Host())
 	if err != nil {
 		return 0, err
 	}
 	lastErr := errors.New("no usable tunnel address for UDP destination")
-	for _, address := range addresses {
-		ip, err := netip.ParseAddr(address)
-		if err != nil {
-			continue
-		}
+	for _, ip := range addresses {
 		written, err := p.writeToIP(data, netip.AddrPortFrom(ip, dst.Port))
 		if err == nil {
-			p.lastHost, p.lastIP, p.lastExpires = host, ip, time.Now().Add(30*time.Second)
 			return written, nil
 		}
 		lastErr = err
@@ -225,4 +204,27 @@ func (p *tunnelPackets) Close() error {
 		}
 	}
 	return err
+}
+
+// Stagger connection attempts so a lost handshake on one IP does not
+// block every other address. Only the winning connection carries data.
+func (r *tunnelResolver) dialTCP(ctx context.Context, dst netx.Addr) (net.Conn, error) {
+	if dst.IP.IsValid() {
+		return r.dial(ctx, "tcp", dst.String())
+	}
+	ips, err := r.lookup(ctx, dst.Host())
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 1 {
+		return r.dial(ctx, "tcp", netip.AddrPortFrom(ips[0], dst.Port).String())
+	}
+	attempts := make([]func(context.Context) (net.Conn, error), len(ips))
+	for i, ip := range ips {
+		attempts[i] = func(ctx context.Context) (net.Conn, error) {
+			return r.dial(ctx, "tcp", netip.AddrPortFrom(ip, dst.Port).String())
+		}
+	}
+	conn, _, err := netx.DialFirst(ctx, netx.DefaultDialStagger, attempts...)
+	return conn, err
 }
