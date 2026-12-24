@@ -29,3 +29,11 @@ Standard `geoip.dat` and `geosite.dat` files are bundled with the add-on and can
 ## Ports
 
 The add-on exposes ports **4999–5011** (TCP and UDP). Map them in the **Network** tab of the add-on settings to match the local bound ports in your `config.json` (e.g., `"port": 5001` in your inbound configuration).
+
+### SOCKS5 UDP
+
+With `settings.auth` set to `"noauth"` and `settings.udp` set to `true`, UDP uses
+the SOCKS inbound port. Publish that same port for both TCP and UDP.
+
+Set `settings.ip` to the Home Assistant host's IP address reachable by clients,
+not the container's IP. Password-authenticated SOCKS5 still uses dynamic UDP ports.

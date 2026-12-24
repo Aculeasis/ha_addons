@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.2
+
+- Update Xray-core from v26.10.29 to v26.12.22
+- Build Xray-core from source instead of installing a prebuilt binary
+- Fix UDP forwarding for unauthenticated SOCKS5 inbounds in Docker
+
 ## 1.1.1
 
 - Update Xray-core from v26.10.21 to v26.10.29
