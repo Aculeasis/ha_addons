@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/rand"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/netip"
 	"strings"
@@ -45,10 +47,19 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 	clientIPs := []netip.Addr{netip.MustParseAddr("10.77.0.2"), netip.MustParseAddr("fd00::2")}
 	peerIPs := []netip.Addr{netip.MustParseAddr("10.77.0.1"), netip.MustParseAddr("fd00::1")}
 	binds := bindtest.NewChannelBinds()
-	client, clientStack, clientKey := testTunnel(t, clientIPs, peerIPs[:1], binds[0])
-	peer, peerStack, peerKey := testTunnel(t, peerIPs, nil, binds[1])
+	var output bytes.Buffer
+	logger := log.New(&output, "", 0)
+	clientStatus := &tunnelStatus{logger: logger, peers: make(map[*device.Peer]tunnelPeerStatus)}
+	peerStatus := &tunnelStatus{logger: logger, peers: make(map[*device.Peer]tunnelPeerStatus)}
+	client, clientStack, clientKey := testTunnel(t, clientIPs, peerIPs[:1], binds[0], &device.Logger{Verbosef: clientStatus.logf, Errorf: device.DiscardLogf})
+	peer, peerStack, peerKey := testTunnel(t, peerIPs, nil, binds[1], &device.Logger{Verbosef: peerStatus.logf, Errorf: device.DiscardLogf})
 	setPeer(t, client, peerKey, 1, peerIPs)
 	setPeer(t, peer, clientKey, 2, clientIPs)
+	clientStatus.poll(client)
+	peerStatus.poll(peer)
+	if output.Len() != 0 {
+		t.Fatalf("logged before traffic: %q", output.String())
+	}
 	queries := serveTestDNS(t, peerStack, peerIPs[0])
 
 	tcpTarget, err := peerStack.ListenTCPAddrPort(netip.AddrPortFrom(peerIPs[0], 8080))
@@ -90,6 +101,13 @@ func TestProxyThroughAmneziaWG(t *testing.T) {
 	tunneledTCP.SetDeadline(time.Now().Add(5 * time.Second))
 	if reply, err := io.ReadAll(tunneledTCP); err != nil || string(reply) != "from tunnel" {
 		t.Fatalf("TCP reply %q, error %v", reply, err)
+	}
+	clientStatus.poll(client)
+	peerStatus.poll(peer)
+	clientStatus.poll(client)
+	peerStatus.poll(peer)
+	if got, want := output.String(), "AWG: handshake successful\nAWG: handshake successful\n"; got != want {
+		t.Fatalf("log = %q, want %q", got, want)
 	}
 
 	association, err := clientProxy.ListenPacket(ctx)
@@ -183,7 +201,7 @@ func serveTestDNS(t *testing.T, stack *netstack.Net, ip netip.Addr) *atomic.Int3
 	return &queries
 }
 
-func testTunnel(t *testing.T, addresses, dns []netip.Addr, bind conn.Bind) (*device.Device, *netstack.Net, *ecdh.PublicKey) {
+func testTunnel(t *testing.T, addresses, dns []netip.Addr, bind conn.Bind, logger *device.Logger) (*device.Device, *netstack.Net, *ecdh.PublicKey) {
 	t.Helper()
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
@@ -193,7 +211,7 @@ func testTunnel(t *testing.T, addresses, dns []netip.Addr, bind conn.Bind) (*dev
 	if err != nil {
 		t.Fatal(err)
 	}
-	dev := device.NewDevice(tun, bind, device.NewLogger(device.LogLevelSilent, ""))
+	dev := device.NewDevice(tun, bind, logger)
 	t.Cleanup(dev.Close)
 	config := fmt.Sprintf("private_key=%x\nheader_protection_key=%s\ns1=16\ns2=16\ns3=16\ns4=16\nrandom_trailers=true\ndisable_cookies=true\n", key.Bytes(), strings.Repeat("12", 32))
 	if err := dev.IpcSet(config); err != nil {

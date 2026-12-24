@@ -22,7 +22,7 @@ func serveProfile(ctx context.Context, p profile, logger *log.Logger) error {
 	defer tcp.Close()
 	defer udp.Close()
 
-	dev, stack, err := openTunnel(ctx, p)
+	dev, stack, err := openTunnel(ctx, p, logger)
 	if err != nil {
 		return err
 	}

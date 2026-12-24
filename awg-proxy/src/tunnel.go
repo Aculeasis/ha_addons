@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -20,13 +21,17 @@ import (
 // Matches RUNSTATEDIR in the awg tools build.
 const awgSocketDir = "/tmp/awg-proxy/amneziawg"
 
-func openTunnel(ctx context.Context, p profile) (*device.Device, *netstack.Net, error) {
+func openTunnel(ctx context.Context, p profile, logger *log.Logger) (*device.Device, *netstack.Net, error) {
 	tun, stack, err := netstack.CreateNetTUN(p.addresses, p.dns, p.mtu)
 	if err != nil {
 		return nil, nil, fmt.Errorf("create tunnel network stack: %w", err)
 	}
 	// Upstream diagnostics can contain values from the private configuration.
-	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
+	status := &tunnelStatus{logger: logger, peers: make(map[*device.Peer]tunnelPeerStatus)}
+	dev := device.NewDevice(tun, conn.NewDefaultBind(), &device.Logger{
+		Verbosef: status.logf,
+		Errorf:   device.DiscardLogf,
+	})
 	if err := configureTunnel(ctx, dev, p.wireConfig); err != nil {
 		dev.Close()
 		return nil, nil, err
@@ -35,6 +40,7 @@ func openTunnel(ctx context.Context, p profile) (*device.Device, *netstack.Net, 
 		dev.Close()
 		return nil, nil, fmt.Errorf("start tunnel: %w", err)
 	}
+	go status.watch(dev)
 	return dev, stack, nil
 }
 
