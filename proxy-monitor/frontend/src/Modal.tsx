@@ -1,9 +1,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 
-export function Modal({ title, onClose, children, footer, size = 'medium', dismissible = true, privateTitle = false }: {
+export function Modal({ title, onClose, children, footer, actions, size = 'medium', dismissible = true, privateTitle = false }: {
   title: string; onClose: () => void; children: ComponentChildren; footer?: ComponentChildren;
   size?: 'small' | 'medium' | 'large'; dismissible?: boolean; privateTitle?: boolean;
+  actions?: ComponentChildren;
 }) {
   const modal = useRef<HTMLElement>(null);
   const close = useRef(onClose);
@@ -34,7 +35,7 @@ export function Modal({ title, onClose, children, footer, size = 'medium', dismi
   }, []);
   return <div class="modal-overlay" onMouseDown={(event) => { if (dismissible && event.target === event.currentTarget) onClose(); }}>
     <section class={`modal modal-${size}`} ref={modal} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
-      <header class="modal-header"><h2 class={privateTitle ? 'privacy' : undefined} tabIndex={-1}>{title}</h2>{dismissible && <button class="icon-button" aria-label="Close" onClick={onClose}>✕</button>}</header>
+      <header class="modal-header"><h2 class={privateTitle ? 'privacy' : undefined} tabIndex={-1}>{title}</h2><div class="modal-header-actions">{actions}{dismissible && <button class="icon-button" aria-label="Close" onClick={onClose}>✕</button>}</div></header>
       <div class="modal-body">{children}</div>
       {footer && <footer class="modal-footer">{footer}</footer>}
     </section>

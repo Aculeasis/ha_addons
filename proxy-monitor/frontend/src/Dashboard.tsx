@@ -52,16 +52,16 @@ function ProxyCard({ proxy, privacy, onOpen, onPointerDown, onPointerMove, onPoi
   dropTarget: boolean; dragging: boolean; offset: { x: number; y: number };
 }) {
   const status = proxy.status;
-  const canOpen = proxy.tcp_check || proxy.udp_check;
+  const checksEnabled = proxy.tcp_check || proxy.udp_check;
   const tags = proxy.tags ?? [];
   const visibleTags = tags.length > 2 ? tags.slice(0, 1) : tags;
   const hiddenTagCount = tags.length - visibleTags.length;
   return <article class={`proxy-card ${dropTarget ? 'drag-over' : ''} ${dragging ? 'dragging' : ''}`}
-    role={canOpen ? 'button' : undefined} tabIndex={canOpen ? 0 : undefined}
+    role="button" tabIndex={0}
     style={dragging ? { transform: `translate(${offset.x}px, ${offset.y}px)` } : undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel}
-    onClick={canOpen ? onOpen : undefined}
-    onKeyDown={canOpen ? (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(); } } : undefined}>
+    onClick={onOpen}
+    onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onOpen(); } }}>
     <div class="card-heading">
       <span class={`status-dot ${status}`} aria-label={statusLabels[status]} title={statusLabels[status]} />
       <div class="card-identity">
@@ -81,7 +81,7 @@ function ProxyCard({ proxy, privacy, onOpen, onPointerDown, onPointerMove, onPoi
           </span>}
         </div>}
       </div>
-      {canOpen && <div class="card-latencies">
+      {checksEnabled && <div class="card-latencies">
         {proxy.tcp_check && <LatencyBadge type="tcp" recent={proxy.stats.window?.tcp} last={proxy.stats.last_checks?.tcp?.latency_ms} />}
         {proxy.udp_check && <LatencyBadge type="udp" recent={proxy.stats.window?.udp} last={proxy.stats.last_checks?.udp?.latency_ms} />}
       </div>}
@@ -89,7 +89,7 @@ function ProxyCard({ proxy, privacy, onOpen, onPointerDown, onPointerMove, onPoi
     <div class="card-checks">
       {proxy.tcp_check && <CheckRow type="tcp" total={proxy.stats.total?.tcp} recent={proxy.stats.window?.tcp} />}
       {proxy.udp_check && <CheckRow type="udp" total={proxy.stats.total?.udp} recent={proxy.stats.window?.udp} />}
-      {!canOpen && <span class="muted">Checks are disabled</span>}
+      {!checksEnabled && <span class="muted">Checks are disabled</span>}
     </div>
     <Sparkline proxy={proxy} />
   </article>;

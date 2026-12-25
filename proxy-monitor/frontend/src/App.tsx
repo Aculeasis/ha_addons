@@ -6,7 +6,8 @@ import { Modal } from './Modal';
 import { connectStats } from './realtime';
 import { SettingsModal } from './SettingsModal';
 import { proxyStatus, statusLabels } from './format';
-import type { StatsData, Status } from './types';
+import { applyProxyConfig, updateProxyConfig } from './proxyConfig';
+import type { ProxyConfig, ProxyStatus, StatsData, Status } from './types';
 
 type Theme = 'system' | 'light' | 'dark';
 type Toast = { id: number; kind: 'success' | 'info' | 'error'; message: string };
@@ -67,7 +68,8 @@ export function App() {
   const pendingOrder = useRef<string[] | null>(null);
   const orderTimer = useRef<number | undefined>(undefined);
   const orderQueue = useRef<Promise<void>>(Promise.resolve());
-  const [detailId, setDetailId] = useState<string | null>(null);
+  const [detailProxy, setDetailProxy] = useState<ProxyStatus | null>(null);
+  const detailId = detailProxy?.id;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [theme, setTheme] = useState<Theme>(() => {
     const saved = localStorage.getItem('pm_theme');
@@ -166,6 +168,16 @@ export function App() {
     setOpeningSettings(false);
     setSettingsOpen(true);
   };
+  const updateProxy = async (id: string, changes: Partial<ProxyConfig>) => {
+    await flushOrder();
+    const result = updateProxyConfig(await api.config(token), id, changes);
+    await api.saveConfig(token, result.config);
+    const nextId = `${result.proxy.host}:${result.proxy.port}`;
+    setOrderedIds(current => current?.map(item => item === id ? nextId : item) ?? null);
+    setDetailProxy(current => current?.id === id ? applyProxyConfig(current, result.proxy) : current);
+    setData(current => current ? { ...current, proxies: current.proxies.map(item =>
+      item.id === id ? applyProxyConfig(item, result.proxy) : item) } : current);
+  };
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -198,7 +210,7 @@ export function App() {
     ...item, status: proxyStatus(item, serverNow), checking: item.checking && connected && !stale && !monitorProblem,
   })), summary: { total: snapshot.proxies.length, alive: 0, partial: 0, dead: 0, unknown: 0, stale: 0, disabled: 0 } } : null;
   if (data) for (const item of data.proxies) data.summary[item.status] += 1;
-  const proxy = data?.proxies.find(item => item.id === detailId);
+  const proxy = data?.proxies.find(item => item.id === detailId) ?? detailProxy;
   const summary = data?.summary;
   const lastUpdateTime = data?.last_updated != null ? new Date(data.last_updated * 1000).toLocaleTimeString(undefined,
     { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: data.meta.time_format === '12h' }) : '—';
@@ -231,17 +243,22 @@ export function App() {
         <button class="btn btn-ghost settings-button" disabled={openingSettings} onClick={() => void openSettings()} aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></svg><span>Settings</span></button>
       </div>
     </header>
-    {data && (!connected || stale || savingOrder) && <div class={`connection-banner ${savingOrder && connected && !stale ? 'saving' : ''}`} role="status">
-      <span>{savingOrder && connected && !stale ? 'Saving proxy order…' : `${connected ? 'Updates interrupted' : 'Connection lost'} · Last check ${lastUpdateTime}`}</span>
-      {(!connected || stale) && <button class="btn btn-ghost btn-sm" onClick={() => setReconnectKey(value => value + 1)}>Retry now</button>}
+    {data && (!connected || stale) && <div class="connection-banner" role="status">
+      <span>{connected ? 'Updates interrupted' : 'Connection lost'} · Last check {lastUpdateTime}</span>
+      <button class="btn btn-ghost btn-sm" onClick={() => setReconnectKey(value => value + 1)}>Retry now</button>
     </div>}
     <main class="page-content">
-      <Dashboard data={data} orderedIds={orderedIds} query={query} statusFilter={statusFilter} privacy={privacy} viewMode={viewMode} onOpen={setDetailId} onReorder={reorder} />
+      <Dashboard data={data} orderedIds={orderedIds} query={query} statusFilter={statusFilter} privacy={privacy} viewMode={viewMode}
+        onOpen={id => setDetailProxy(data?.proxies.find(item => item.id === id) ?? null)} onReorder={reorder} />
     </main>
-    {proxy && data && <DetailModal key={proxy.id} proxy={proxy} meta={data.meta} now={serverNow} token={token} theme={resolvedTheme} onClose={() => setDetailId(null)} onError={handleError} />}
+    {proxy && data && <DetailModal proxy={proxy} meta={data.meta} now={serverNow} token={token} theme={resolvedTheme}
+      onClose={() => setDetailProxy(null)} onError={handleError} onUpdate={updateProxy} />}
     {settingsOpen && <SettingsModal token={token} safeguard={safeguard} viewMode={viewMode} onViewChange={setViewMode}
       onClose={() => setSettingsOpen(false)} onSaved={() => { setSettingsOpen(false); setOrderedIds(null); }} onError={handleError} notify={notify} />}
     {authRequired && !token && <Login onLogin={login} />}
-    <div class="toast-stack" aria-live="polite">{toasts.map(item => <div class={`toast ${item.kind}`} key={item.id}>{item.message}</div>)}</div>
+    <div class="toast-stack" aria-live="polite">
+      {data && savingOrder && connected && !stale && <div class="toast" key="saving-order">Saving proxy order…</div>}
+      {toasts.map(item => <div class={`toast ${item.kind}`} key={item.id}>{item.message}</div>)}
+    </div>
   </>;
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { api } from './api';
 import { DragHandle } from './DragHandle';
 import { Modal } from './Modal';
+import { ProxyEditor } from './ProxyEditor';
 import type { Config, ProxyConfig } from './types';
 
 const blankProxy = (): ProxyConfig => ({ name: '', host: '', port: 1080, tcp_check: true, udp_check: false, tags: [] });
@@ -21,62 +22,6 @@ function SectionTitle({ title, icon }: { title: string; icon: 'proxies' | 'monit
       : icon === 'server' ? <><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></>
       : <><ellipse cx="12" cy="5" rx="8" ry="3" /><path d="M4 5v7c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12v7c0 1.7 3.6 3 8 3s8-1.3 8-3v-7" /></>}
   </svg>{title}</h3>;
-}
-
-function ProxyEditor({ initial, mode, onSave, onCancel }: {
-  initial: ProxyConfig; mode: 'add' | 'edit' | 'copy'; onSave: (proxy: ProxyConfig) => string | undefined; onCancel: () => void;
-}) {
-  const [value, setValue] = useState<ProxyConfig>({ ...initial, tags: [...(initial.tags ?? [])] });
-  const [tagText, setTagText] = useState('');
-  const tagInput = useRef<HTMLInputElement>(null);
-  const [error, setError] = useState('');
-  const field = (key: keyof ProxyConfig, next: unknown) => setValue(current => ({ ...current, [key]: next }));
-  const addTags = (text: string) => {
-    const added = text.split(',').map(tag => tag.trim()).filter(Boolean);
-    if (added.length) setValue(current => ({ ...current, tags: [...new Set([...current.tags, ...added])] }));
-  };
-  const tagInputChanged = (text: string) => {
-    if (text.includes(',')) {
-      const parts = text.split(',');
-      setTagText(parts.pop() ?? '');
-      addTags(parts.join(','));
-    } else setTagText(text);
-  };
-  const save = () => {
-    if (!value.name.trim() || !value.host.trim() || !Number.isInteger(Number(value.port)) || Number(value.port) < 1 || Number(value.port) > 65535) {
-      setError('Name, host and a port from 1 to 65535 are required.');
-      return;
-    }
-    const message = onSave({ ...value, name: value.name.trim(), host: value.host.trim(), port: Number(value.port), tags: [...new Set([...value.tags, ...tagText.split(',')].map(tag => tag.trim()).filter(Boolean))] });
-    if (message) setError(message);
-  };
-  return <div class="proxy-editor">
-    <h4>{mode === 'copy' ? 'Copy proxy' : mode === 'edit' ? 'Edit proxy' : 'Add proxy'}</h4>
-    <div class="form-grid">
-      <label class="field">Name *<input value={value.name} onInput={event => field('name', event.currentTarget.value)} /></label>
-      <label class="field">Host *<input value={value.host} onInput={event => field('host', event.currentTarget.value)} /></label>
-      <label class="field">Port *<input type="number" min="1" max="65535" value={value.port} onInput={event => field('port', Number(event.currentTarget.value))} /></label>
-      <label class="field">Username<input value={value.username ?? ''} onInput={event => field('username', event.currentTarget.value)} /></label>
-      <label class="field">Password<input type="password" value={value.password ?? ''} onInput={event => field('password', event.currentTarget.value)} /></label>
-      <div class="field field-wide">
-        <label for="proxy-tags">Tags</label>
-        <div class="tags-input" onClick={() => tagInput.current?.focus()}>
-          {value.tags.map(tag => <span class="tag-chip" key={tag} title={tag}><span>{tag}</span><button type="button" aria-label={`Remove tag ${tag}`} onClick={event => { event.stopPropagation(); setValue(current => ({ ...current, tags: current.tags.filter(item => item !== tag) })); }}>×</button></span>)}
-          <input id="proxy-tags" ref={tagInput} value={tagText} onInput={event => tagInputChanged(event.currentTarget.value)}
-            onKeyDown={event => {
-              if (event.key === 'Enter' || event.key === ',') { event.preventDefault(); addTags(tagText); setTagText(''); }
-              else if (event.key === 'Backspace' && !tagText) setValue(current => ({ ...current, tags: current.tags.slice(0, -1) }));
-            }} onBlur={() => { addTags(tagText); setTagText(''); }} placeholder={value.tags.length ? 'Add a tag…' : 'Type a tag and press Enter'} aria-label="Add tag" />
-        </div>
-      </div>
-    </div>
-    <div class="check-options">
-      <label><input type="checkbox" checked={value.tcp_check} onChange={event => field('tcp_check', event.currentTarget.checked)} /> TCP check</label>
-      <label><input type="checkbox" checked={value.udp_check} onChange={event => field('udp_check', event.currentTarget.checked)} /> UDP check</label>
-    </div>
-    {error && <p class="form-error">{error}</p>}
-    <div class="form-actions"><button class="btn btn-primary" onClick={save}>Apply to draft</button><button class="btn btn-ghost" onClick={onCancel}>Cancel</button></div>
-  </div>;
 }
 
 export function SettingsModal({ token, safeguard, viewMode, onViewChange, onClose, onSaved, onError, notify }: {

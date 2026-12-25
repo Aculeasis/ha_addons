@@ -5,7 +5,8 @@ import { api } from './api';
 import { DateRangePicker } from './DateRangePicker';
 import { checkDateTime, latency, latencyLevel, rate } from './format';
 import { Modal } from './Modal';
-import type { ChartPoint, CheckType, GroupBy, ProxyStatus, StatsData } from './types';
+import { ProxyActions } from './ProxyActions';
+import type { ChartPoint, CheckType, GroupBy, ProxyConfig, ProxyStatus, StatsData } from './types';
 
 function Info({ label, value, className = '', blockClass = '' }: { label: string; value: string; className?: string; blockClass?: string }) {
   return <div class={`detail-info-block ${blockClass}`}><span class="dib-label">{label}</span><span class={`dib-value ${className}`}>{value}</span></div>;
@@ -104,10 +105,11 @@ function LatencyChart({ series, groupBy, timeFormat, theme, onHour }: {
   return <canvas ref={canvas} role="img" aria-label="Checks and average latency over time; values are available in the data table below" />;
 }
 
-export function DetailModal({ proxy, meta, now, token, theme, onClose, onError }: {
+export function DetailModal({ proxy, meta, now, token, theme, onClose, onError, onUpdate }: {
   proxy: ProxyStatus; meta: StatsData['meta']; now: number; token: string; theme: string; onClose: () => void; onError: (error: unknown) => void;
+  onUpdate: (id: string, changes: Partial<ProxyConfig>) => Promise<void>;
 }) {
-  const [type, setType] = useState<CheckType>(proxy.tcp_check ? 'tcp' : 'udp');
+  const [type, setType] = useState<CheckType>(proxy.tcp_check || !proxy.udp_check ? 'tcp' : 'udp');
   const [hours, setHours] = useState(24);
   const [groupBy, setGroupBy] = useState<GroupBy>('hour');
   const [fromTs, setFromTs] = useState<number | undefined>();
@@ -116,14 +118,15 @@ export function DetailModal({ proxy, meta, now, token, theme, onClose, onError }
   const [loading, setLoading] = useState(true);
   const [showTable, setShowTable] = useState(false);
   const last = proxy.stats.last_checks?.[type];
+  const enabled = proxy[`${type}_check`];
   const total = proxy.stats.total?.[type];
   const otherType: CheckType = type === 'tcp' ? 'udp' : 'tcp';
   const otherEnabled = otherType === 'tcp' ? proxy.tcp_check : proxy.udp_check;
   const otherTotal = proxy.stats.total?.[otherType];
   const stale = last?.timestamp != null && now - last.timestamp > meta.stale_after_seconds;
-  const checkStatus = last?.timestamp == null ? '● Not checked' : stale ? '● Stale' : last.success ? '● Online' : '● Offline';
-  const checkStatusClass = last?.timestamp == null ? 'muted' : stale ? 'warning' : last.success ? 'success' : 'danger';
-  const recentError = last?.error && last.error_timestamp && last.error_timestamp >= now - meta.window_minutes * 60 ? last.error : null;
+  const checkStatus = !enabled ? '● Disabled' : last?.timestamp == null ? '● Not checked' : stale ? '● Stale' : last.success ? '● Online' : '● Offline';
+  const checkStatusClass = !enabled || last?.timestamp == null ? 'muted' : stale ? 'warning' : last.success ? 'success' : 'danger';
+  const recentError = enabled && last?.error && last.error_timestamp && last.error_timestamp >= now - meta.window_minutes * 60 ? last.error : null;
   const liveCheck = fromTs === undefined ? last?.timestamp : undefined;
 
   useEffect(() => {
@@ -140,7 +143,8 @@ export function DetailModal({ proxy, meta, now, token, theme, onClose, onError }
   const drillDown = useCallback((ts: number) => {
     setFromTs(ts); setToTs(ts + 3600); setGroupBy('minute');
   }, []);
-  return <Modal title={proxy.name} privateTitle onClose={onClose} size="large">
+  return <Modal title={proxy.name} privateTitle onClose={onClose} size="large"
+    actions={<ProxyActions proxy={proxy} token={token} onUpdate={onUpdate} onError={onError} />}>
     <div class={`detail-info-grid ${otherEnabled ? '' : 'single-protocol'}`}>
       <Info label={`${type.toUpperCase()} status`} value={checkStatus} className={checkStatusClass} />
       <Info label="Last check" value={checkDateTime(last?.timestamp, meta.time_format)} />
@@ -152,9 +156,12 @@ export function DetailModal({ proxy, meta, now, token, theme, onClose, onError }
       {recentError && <Info label="Last error" value={recentError} className="danger" blockClass="secondary-full" />}
     </div>
     <div class="chart-controls">
-      {proxy.tcp_check && proxy.udp_check && <div class="chart-control-group"><div class="segmented" role="group" aria-label="Protocol">
-        {(['tcp', 'udp'] as const).map(value => <button class={type === value ? 'active' : ''} onClick={() => setType(value)} key={value}>{value.toUpperCase()}</button>)}
-      </div></div>}
+      <div class="chart-control-group"><div class="segmented" role="group" aria-label="Protocol">
+        {(['tcp', 'udp'] as const).map(value => <button class={type === value ? 'active' : ''} onClick={() => setType(value)} key={value}
+          title={`${value.toUpperCase()} checks ${proxy[`${value}_check`] ? 'enabled' : 'disabled'} · View history`}>
+          <span class={`protocol-state ${proxy[`${value}_check`] ? 'enabled' : ''}`} />{value.toUpperCase()}
+        </button>)}
+      </div></div>
       <div class="chart-control-group"><div class="segmented" role="group" aria-label="History range">
         {([[1, '1h'], [6, '6h'], [24, '24h'], [168, '7d'], [720, '30d']] as const).map(([value, label]) =>
           <button key={value} class={hours === value && fromTs === undefined ? 'active' : ''} disabled={value > meta.retention_days * 24}
